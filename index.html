@@ -167,6 +167,8 @@ dialog .row{margin-top:16px}
       <button type="button" id="folderBtn">② 구글 연결</button>
       <button type="button" id="fileBtn" disabled>③ 구글 파일연결</button>
       <button type="button" class="primary" id="driveBtn" disabled>동기화</button>
+      <button type="button" id="uploadBtn" disabled>파일 업로드</button>
+      <input type="file" id="fileInput" accept=".csv,text/csv" hidden>
       <button type="button" id="themeBtn" aria-label="화면 색상 바꾸기">화면: 자동</button>
       <button type="button" id="setBtn">설정</button>
     </div>
@@ -1269,6 +1271,7 @@ function buttons(){
   $("driveBtn").textContent = busy ? "작업 중…" : "동기화";
   $("addBtn").disabled = !ready || busy;
   $("folderBtn").disabled = !ready || busy;
+  $("uploadBtn").disabled = !ready || busy;
   $("fileBtn").disabled = !ready || busy;
 }
 /* 마우스를 누른 동안에는 목록을 다시 그리지 않는다. 입력칸에서 벗어나며 저장할 때 누르던 줄이 바뀌어 눌림이 사라지는 것을 막는다. */
@@ -1652,6 +1655,8 @@ function start(){
   }).catch(function(){ say("저장 파일을 읽지 못했습니다. 프로그램을 다시 실행해 주세요.", true); });
 }
 
+$("uploadBtn").onclick = function(){ $("fileInput").click(); };
+$("fileInput").onchange = function(){ var f = this.files[0]; this.value = ""; openFile(f); };
 /* ---------- 3단계: 구글 파일연결 ---------- */
 var linkFile = null;
 try{ linkFile = JSON.parse(localStorage.getItem("moamoa.file") || "null"); }catch(e){ linkFile = null; }
