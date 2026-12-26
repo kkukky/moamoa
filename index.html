@@ -147,6 +147,11 @@ dialog h2{margin:0 0 4px;font-size:18px}
 dialog label{display:block;margin:14px 0 4px;font-weight:600}
 dialog input[type=password],dialog input[type=text]{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 dialog .row{margin-top:16px}
+.filelist{list-style:none;margin:10px 0 0;padding:0;max-height:40vh;overflow:auto;border:1px solid var(--line);border-radius:8px}
+.filelist li{margin:0}.filelist button{display:flex;width:100%;justify-content:space-between;gap:10px;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;color:var(--ink);padding:9px 10px;font:inherit;cursor:pointer}
+.filelist button:hover{background:var(--bg)}.filelist .d{opacity:.65;white-space:nowrap;font-size:12px}
+.filelist .none{padding:12px;opacity:.7}
+
 #setMsg{min-height:1.6em;margin:10px 0 0}
 #ver{position:fixed;left:14px;bottom:8px;z-index:5;padding:2px 8px;border-radius:6px;background:var(--bg);color:var(--sub);font-size:12px;line-height:18px;pointer-events:none}
 </style>
@@ -159,7 +164,8 @@ dialog .row{margin-top:16px}
     <span class="count" id="count"></span>
     <input type="search" class="grow" id="search" placeholder="제목, 메모, 키워드 검색  ( / )" aria-label="검색">
     <div class="actions">
-      <button type="button" id="folderBtn">구글 연결</button>
+      <button type="button" id="folderBtn">② 구글 연결</button>
+      <button type="button" id="fileBtn" disabled>③ 구글 파일연결</button>
       <button type="button" class="primary" id="driveBtn" disabled>동기화</button>
       <button type="button" id="themeBtn" aria-label="화면 색상 바꾸기">화면: 자동</button>
       <button type="button" id="setBtn">설정</button>
@@ -189,7 +195,7 @@ dialog .row{margin-top:16px}
         <ol>
           <li>위 칸에 유튜브, 인스타, 기사나 웹페이지 주소를 붙여 넣고 <b>추가</b>를 누릅니다. 공유 문구째 붙여 넣어도 주소를 찾아 제목까지 채웁니다.</li>
           <li>오른쪽 위 <b>설정</b>에서 Gemini API 키를 저장하면, 정리한 링크마다 <b>요청진행</b> 한 번으로 AI 분석을 받습니다.</li>
-          <li>휴대폰과 맞추려면 <b>구글 연결</b>을 눌러 연결한 뒤 <b>동기화</b>를 누릅니다. claude.ai에서 연 화면은 구글 드라이브에 바로 연결되고, 내려받은 HTML 파일은 컴퓨터의 구글 드라이브 폴더('유튜브 정리 백업')를 골라 연결합니다. 이 방식에서는 휴대폰이 받는 PC 파일을 같은 자리에서 고칩니다.</li>
+          <li>웹 주소로 열었다면: ① 설정에 구글 클라이언트 ID 저장 → ② <b>구글 연결</b> → ③ <b>구글 파일연결</b>(드라이브의 CSV를 고르거나 새로 만들기) → <b>동기화</b> 순서입니다. 휴대폰과 맞추려면 <b>구글 연결</b>을 눌러 연결한 뒤 <b>동기화</b>를 누릅니다. claude.ai에서 연 화면은 구글 드라이브에 바로 연결되고, 내려받은 HTML 파일은 컴퓨터의 구글 드라이브 폴더('유튜브 정리 백업')를 골라 연결합니다. 이 방식에서는 휴대폰이 받는 PC 파일을 같은 자리에서 고칩니다.</li>
           <li>휴대폰에서 저장한 CSV 파일을 이 화면에 끌어다 놓아도 가져올 수 있습니다.</li>
         </ol>
       </div>
@@ -238,6 +244,17 @@ dialog .row{margin-top:16px}
     </article>
   </main>
 </div>
+<dialog id="fileDlg" aria-labelledby="fileTitle">
+  <h2 id="fileTitle">③ 구글 파일연결</h2>
+  <p class="hint">구글 드라이브의 CSV 파일을 고르면 불러와서 목록을 합치고, 동기화할 때마다 그 파일을 같은 자리에서 고칩니다. 맞는 파일이 없으면 새로 만들 수 있습니다.</p>
+  <input type="text" id="fileSearch" placeholder="파일 이름으로 찾기" autocomplete="off" spellcheck="false">
+  <ul id="fileList" class="filelist"></ul>
+  <p id="fileMsg" role="status"></p>
+  <div class="row">
+    <button type="button" class="primary" id="fileNew">선택하지 않고 새 파일 만들기</button>
+    <button type="button" id="fileClose">닫기</button>
+  </div>
+</dialog>
 <dialog id="setDlg" aria-labelledby="setTitle">
   <h2 id="setTitle">설정</h2>
   <p class="hint" id="setNote"></p>
@@ -433,12 +450,12 @@ function makeApp(){
     settings:function(){
       return Promise.all([getMcp(), loadHandle()]).then(function(r){
         var m = r[0], h = r[1];
-        mode = m && lsGet(GID) ? "g" : isWeb() && lsGet(RID) && lsGet(CID) ? "r" : "f";
+        mode = m && lsGet(GID) ? "g" : isWeb() && !m && lsGet(CID) ? "r" : "f";
         if(isWeb() && !m) loadGsi().catch(function(){});
         if(navigator.storage && navigator.storage.persist) try{ navigator.storage.persist(); }catch(e){}
         var base = { hasKey:!!lsGet(KEY), model:lsGet(MODEL) || DEFAULT_MODEL, dataPath:"이 브라우저 안", canFolder:!!m || isWeb() || typeof window.showDirectoryPicker === "function", web:isWeb() && !m, clientId:lsGet(CID) };
         if(mode === "g"){ base.folder = "구글 드라이브 › " + GFOLDER; base.folderOk = true; return base; }
-        if(mode === "r"){ base.folder = "구글 드라이브 › " + GFOLDER; base.folderOk = false; return base; }
+        if(mode === "r"){ base.folder = ""; base.folderOk = false; return base; }
         return permission(h, false).then(function(p){ base.folder = h ? h.name : ""; base.folderOk = !!h && p === "granted"; return base; });
       });
     },
@@ -643,9 +660,30 @@ function makeApp(){
       if(!id) return Promise.reject({ code:"no_folder" });
       return rApi("PATCH", "files/" + id, { trashed:true }).then(function(){ delete rIds[name]; });
     },
+    rLogin:function(){
+      if(!lsGet(CID)) return Promise.reject(fail("1단계: 설정에서 '구글 클라이언트 ID'를 먼저 저장해 주세요."));
+      return getToken(true).then(function(){ mode = "r"; return "구글 계정"; });
+    },
+    rFiles:function(q){
+      var cond = "trashed = false and (mimeType = 'text/csv' or name contains '.csv')";
+      q = String(q || "").trim().replace(/\\/g, "").replace(/'/g, "\\'");
+      if(q) cond += " and name contains '" + q + "'";
+      return rApi("GET", "files?q=" + encodeURIComponent(cond) + "&orderBy=modifiedTime%20desc&pageSize=50&fields=files(id,name,modifiedTime,size)").then(function(r){ return r.files || []; });
+    },
+    rMeta:function(id){ return rApi("GET", "files/" + id + "?fields=id,name,modifiedTime,size"); },
+    rText:function(id){ return rApi("GET", "files/" + id + "?alt=media", null, "buffer").then(function(buf){ return decode(new Uint8Array(buf)); }); },
+    rPut:function(id, text){ return rApi("PATCH", "files/" + id + "?uploadType=media&fields=id,name,modifiedTime", text, "text", true); },
+    rCreate:function(name, text){
+      return self.rPick().then(function(){
+        var b = "moamoa" + Date.now(), body = "--" + b + "\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n" + JSON.stringify({ name:name, parents:[lsGet(RID)] }) +
+          "\r\n--" + b + "\r\nContent-Type: text/csv; charset=UTF-8\r\n\r\n" + text + "\r\n--" + b + "--";
+        return rApi("POST", "files?uploadType=multipart&fields=id,name,modifiedTime", body, "multipart:" + b, true);
+      });
+    },
+    rLoginQuiet:function(){ return getToken(true).then(function(){}); },
     isGoogle:function(){ return mode === "g"; },
     pickFolder:function(){
-      return getMcp().then(function(m){ return m ? self.gPick() : isWeb() ? self.rPick() : self.fPick(); });
+      return getMcp().then(function(m){ return m ? self.gPick() : isWeb() ? self.rLogin() : self.fPick(); });
     },
     ensureFolder:function(){ return mode === "g" ? self.gEnsure() : mode === "r" ? self.rEnsure() : self.fEnsure(); },
     listFolder:function(){ return mode === "g" ? self.gList() : mode === "r" ? self.rList() : self.fList(); },
@@ -683,7 +721,7 @@ var FOLDER = "유튜브 정리 백업", FOLDER_TYPE = "application/vnd.google-ap
 var NAME_RULE = /^유튜브정리_백업_\d{8}_\d{6}(_PC)?( ?\(\d+\))?\.csv$/i;
 var items = {}, meta = null, col = null, ready = false, busy = false, autoDone = false;
 var filter = "all", tag = "", openId = null, shownIds = [];
-var mcp, downloads, canFolder = true, folderOk = false, folder = "", dataPath = "", hasKey = false, summing = {}, chains = {}, draft = null, memoTimer = 0, unsaved = {};
+var webMode = false, mcp, downloads, canFolder = true, folderOk = false, folder = "", dataPath = "", hasKey = false, summing = {}, chains = {}, draft = null, memoTimer = 0, unsaved = {};
 var app = makeApp();
 
 /* ---------- 도움 ---------- */
@@ -1223,6 +1261,7 @@ function buttons(){
   $("driveBtn").textContent = busy ? "작업 중…" : "동기화";
   $("addBtn").disabled = !ready || busy;
   $("folderBtn").disabled = !ready || busy;
+  $("fileBtn").disabled = !ready || busy;
 }
 /* 마우스를 누른 동안에는 목록을 다시 그리지 않는다. 입력칸에서 벗어나며 저장할 때 누르던 줄이 바뀌어 눌림이 사라지는 것을 막는다. */
 var holding = false, renderLater = false;
@@ -1440,9 +1479,9 @@ $("titleEdit").onchange = function(){
   if(items[id] && items[id].title !== title){ patch(id, { title:title }); say("제목을 바꿨습니다."); }
 };
 $("titleEdit").onkeydown = function(e){ if(e.key === "Enter" && !e.isComposing){ e.preventDefault(); this.blur(); } };
-$("driveBtn").onclick = function(){ syncDrive(false); };
+$("driveBtn").onclick = function(){ if(webMode) syncFile(); else syncDrive(false); };
 function showWhere(){
-  $("where").textContent = "저장 위치: " + dataPath + " (사이트 데이터를 지우면 사라지니 가끔 동기화로 구글 드라이브에 백업하세요)" + (!canFolder ? " · 이 브라우저는 연결을 지원하지 않습니다(크롬·엣지 필요)." : folder ? " · 연결: " + folder + (folderOk ? "" : " (동기화를 누르면 접근 허락을 묻습니다)") : " · 아직 연결하지 않았습니다.");
+  $("where").textContent = "저장 위치: " + dataPath + " (사이트 데이터를 지우면 사라지니 가끔 동기화로 구글 드라이브에 백업하세요)" + (!canFolder ? " · 이 브라우저는 연결을 지원하지 않습니다(크롬·엣지 필요)." : webMode ? " · 구글 파일: " + (linkFile ? linkFile.name : "아직 연결하지 않았습니다(③ 구글 파일연결)") : folder ? " · 연결: " + folder + (folderOk ? "" : " (동기화를 누르면 접근 허락을 묻습니다)") : " · 아직 연결하지 않았습니다.");
 }
 $("folderBtn").onclick = function(){
   if(busy) return;
@@ -1450,6 +1489,7 @@ $("folderBtn").onclick = function(){
   say("연결하고 있습니다. 허락 창이 뜨면 허락을 눌러 주세요.");
   app.pickFolder().then(function(p){
     if(!p) return;
+    if(webMode){ folder = p; folderOk = true; showWhere(); say(linkFile ? "② 구글에 연결했습니다. 이제 동기화를 누르면 '" + linkFile.name + "' 파일과 맞춥니다." : "② 구글에 연결했습니다. 다음은 ③ 구글 파일연결입니다."); return; }
     folder = p; folderOk = true; autoDone = true; showWhere(); say(app.isGoogle() ? "구글 드라이브에 연결했습니다. 백업을 확인합니다." : "동기화 폴더를 정했습니다. 폴더의 백업을 확인합니다.");
     syncDrive(true);
   }, function(e){ say(errorText(e), true); });
@@ -1596,13 +1636,73 @@ function start(){
       if(k === "_meta") meta = x;
       else if(x && x.videoId === k && typeof x.url === "string") items[k] = normal(x);
     });
-    folder = s.folder || ""; folderOk = !!s.folderOk; canFolder = !!s.canFolder; dataPath = s.dataPath || ""; hasKey = !!s.hasKey; mcp = true;
+    folder = s.folder || ""; folderOk = !!s.folderOk; canFolder = !!s.canFolder; dataPath = s.dataPath || ""; hasKey = !!s.hasKey; mcp = true; webMode = !!s.web; if(!webMode) $("fileBtn").hidden = true;
     
     /*SEED*/
     ready = true; showWhere(); render(); buttons(); maybeAuto();
     if(!hasKey) say("설정에서 Gemini API 키를 저장하면 '요청진행' 한 번으로 분석됩니다.");
   }).catch(function(){ say("저장 파일을 읽지 못했습니다. 프로그램을 다시 실행해 주세요.", true); });
 }
+
+/* ---------- 3단계: 구글 파일연결 ---------- */
+var linkFile = null;
+try{ linkFile = JSON.parse(localStorage.getItem("moamoa.file") || "null"); }catch(e){ linkFile = null; }
+function saveLink(f){ linkFile = f; try{ if(f) localStorage.setItem("moamoa.file", JSON.stringify(f)); else localStorage.removeItem("moamoa.file"); }catch(e){} showWhere(); }
+function dayText(iso){ var t = Date.parse(iso); return t ? stamp(t).slice(0, 16) : ""; }
+/* 연결한 파일을 받아 합친 뒤, 같은 파일에 되써 넣는다 */
+function syncFile(){
+  if(busy || !ready) return;
+  if(!linkFile){ say("먼저 ③ 구글 파일연결로 파일을 고르거나 새로 만들어 주세요.", true); return; }
+  setBusy(true); say("파일을 받고 있습니다."); flushMemo();
+  var got = "", wrote = "";
+  app.rLoginQuiet().then(function(){ return app.rMeta(linkFile.id); }).then(function(m){
+    return app.rText(linkFile.id).then(function(text){
+      if(!text.replace(/\s/g, "")) return;
+      return importText(text, { name:m.name, time:Date.parse(m.modifiedTime) || Date.now(), driveId:m.id }).then(function(s){ got = s; }, function(e){
+        if(e && (e.code === "no_rows")) return; throw e;
+      });
+    });
+  }).then(function(){
+    var list = all();
+    return app.rPut(linkFile.id, toSyncCsv(list)).then(function(){ wrote = list.length + "개"; });
+  }).then(function(){
+    say("동기화했습니다. " + (got ? "받음: " + got + ". " : "받을 변경은 없습니다. ") + "'" + linkFile.name + "'에 " + wrote + "를 저장했습니다.");
+  }).catch(function(e){ say(errorText(e), true); }).then(function(){ setBusy(false); render(); });
+}
+function fileRows(list){
+  var ul = $("fileList"); ul.textContent = "";
+  if(!list.length){ var li = document.createElement("li"); li.className = "none"; li.textContent = "CSV 파일이 없습니다. 아래 버튼으로 새로 만들 수 있습니다."; ul.appendChild(li); return; }
+  list.forEach(function(f){
+    var li = document.createElement("li"), b = document.createElement("button"), n = document.createElement("span"), d = document.createElement("span");
+    b.type = "button"; n.textContent = f.name; d.className = "d"; d.textContent = dayText(f.modifiedTime);
+    b.appendChild(n); b.appendChild(d); b.onclick = function(){ chooseFile(f); }; li.appendChild(b); ul.appendChild(li);
+  });
+}
+var fileTimer = 0;
+function loadFiles(){
+  $("fileMsg").textContent = "파일을 찾고 있습니다.";
+  app.rFiles($("fileSearch").value).then(function(list){ $("fileMsg").textContent = ""; fileRows(list); }, function(e){ $("fileMsg").textContent = errorText(e); });
+}
+function chooseFile(f){
+  $("fileDlg").close(); saveLink({ id:f.id, name:f.name }); syncFile();
+}
+$("fileBtn").onclick = function(){
+  if(busy) return;
+  if(!webMode){ say("③ 구글 파일연결은 웹 주소(GitHub Pages)로 연 화면에서만 됩니다.", true); return; }
+  $("fileMsg").textContent = ""; $("fileList").textContent = ""; $("fileSearch").value = "";
+  app.rLogin().then(function(){ $("fileDlg").showModal(); loadFiles(); }, function(e){ say(errorText(e), true); });
+};
+$("fileSearch").oninput = function(){ clearTimeout(fileTimer); fileTimer = setTimeout(loadFiles, 400); };
+$("fileClose").onclick = function(){ $("fileDlg").close(); };
+$("fileNew").onclick = function(){
+  var name = "유튜브정리_백업_" + stamp(Date.now()).replace(/[.:]/g, "").replace(" ", "_") + "_PC.csv";
+  $("fileMsg").textContent = "새 파일을 만들고 있습니다.";
+  flushMemo();
+  app.rCreate(name, toSyncCsv(all())).then(function(m){
+    $("fileDlg").close(); saveLink({ id:m.id, name:m.name || name });
+    say("'" + (m.name || name) + "' 파일을 새로 만들어 연결했습니다. 구글 드라이브의 '유튜브 정리 백업' 폴더에 있습니다.");
+  }, function(e){ $("fileMsg").textContent = errorText(e); });
+};
 var THEMES = [["", "자동"], ["light", "라이트"], ["dark", "다크"]];
 function themeNow(){ var t = ""; try{ t = localStorage.getItem("moamoa.theme") || ""; }catch(e){} return t === "light" || t === "dark" ? t : ""; }
 function showTheme(){ var t = themeNow(), root = document.documentElement; if(t) root.setAttribute("data-theme", t); else root.removeAttribute("data-theme");
